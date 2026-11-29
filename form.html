@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>时间尺度 · 从农耕到自主智能体</title>
+<style>
+  html,body{margin:0;padding:0;height:100%;background:#04060b;overflow:hidden;}
+  canvas{display:block;width:100vw;height:100vh;cursor:pointer;}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(function () {
+  'use strict';
+
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  let W = 0, H = 0, DPR = 1;
+
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width  = Math.round(W * DPR);
+    canvas.height = Math.round(H * DPR);
+    canvas.style.width  = W + 'px';
+    canvas.style.height = H + 'px';
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  const clamp = (v, a, b) => v < a ? a : (v > b ? b : v);
+  const lerp  = (a, b, t) => a + (b - a) * t;
+  const easeOutCubic  = t => 1 - Math.pow(1 - t, 3);
+  const easeInOutSine = t => -(Math.cos(Math.PI * t) - 1) / 2;
+  const smoothstep    = t => t * t * (3 - 2 * t);
+
+  const FONT    = '"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,-apple-system,"Segoe UI",sans-serif';
+  const NUMFONT = '"Helvetica Neue",Arial,"PingFang SC","Microsoft YaHei",system-ui,sans-serif';
+
+  const DUR = 3;
+
+  const stages = [
+    { from: '农耕时代', to: '工业时代', val: 5000, unit: '年', rgb: [110, 231, 160] },
+    { from: '工业时代', to: '晶体管',   val: 180,  unit: '年', rgb: [80,  170, 255] },
+    { from: '晶体管',   to: '深度学习', val: 60,   unit: '年', rgb: [176, 107, 255] },
+    { from: '深度学习', to: '自主智能体', val: 3,  unit: '年', rgb: [255, 77,  109], prefix: '仅' }
+  ];
+  const TICKS = ['农耕时代', '工业时代', '晶体管', '深度学习', '自主智能体'];
+
+  let cur = 0, stTime = 0, playing = false, clickLock = 0;
+  let shakeX = 0, shakeY = 0;
+  let camT = 0;
+
+  function drawBackdrop(si, p, rgb) {
+    const bg = ctx.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0,   '#070b14');
+    bg.addColorStop(0.5, '#05080f');
+    bg.addColorStop(1,   '#03050a');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    const ccx = W / 2, ccy = H * 0.56;
+    const R = Math.max(W, H) * 0.62;
+    let glowA = 0.16;
+    if (si === 3) glowA += 0.18 * Math.exp(-p * 5);
+    const rg = ctx.createRadialGradient(ccx, ccy, 0, ccx, ccy, R);
+    rg.addColorStop(0,    `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${glowA})`);
+    rg.addColorStop(0.45, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${glowA * 0.28})`);
+    rg.addColorStop(1,    `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0)`);
+    ctx.fillStyle = rg;
+    ctx.fillRect(0, 0, W, H);
+
+    const vg = ctx.createRadialGradient(ccx, ccy, Math.min(W, H) * 0.22, ccx, ccy, Math.max(W, H) * 0.78);
+    vg.addColorStop(0, 'rgba(0,0,0,0)');
+    vg.addColorStop(1, 'rgba(0,0,0,0.72)');
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  function drawChart(si, p, rgb, moving) {
+    const small  = W < 620;
+    const axisX  = small ? W * 0.24 : W * 0.17;
+    const yTop   = H * 0.26;
+    const yBot   = H * 0.82;
+    const xLeft  = axisX + (small ? 24 : 40);
+    const xRight = W * 0.90;
+
+    const MAXV = 5000;
+    const px = v => lerp(xRight, xLeft, clamp(v / MAXV, 0, 1));
+    const py = i => lerp(yBot, yTop, i / 4);
+
+    const vals = [5000, 180, 60, 3, 1];
+    const pts  = vals.map((v, i) => ({ x: px(v), y: py(i) }));
+
+    const col = `rgba(${rgb[0]},${rgb[1]},${rgb[2]}`;
+
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(255,255,255,0.045)';
+    ctx.beginPath();
+    for (let i = 0; i < 5; i++) {
+      const gy = py(i);
+      ctx.moveTo(xLeft, gy);
+      ctx.lineTo(xRight, gy);
+    }
+    for (let k = 0; k <= 5; k++) {
+      const gx = lerp(xLeft, xRight, k / 5);
+      ctx.moveTo(gx, yTop);
+      ctx.lineTo(gx, yBot);
+    }
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(axisX, yTop - H * 0.03);
+    ctx.lineTo(axisX, yBot + H * 0.02);
+    ctx.lineTo(xRight + W * 0.02, yBot + H * 0.02);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let i = 0; i < 5; i++) {
+      const gy = py(i);
+      ctx.moveTo(axisX - 4, gy);
+      ctx.lineTo(axisX + 4, gy);
+    }
+    ctx.stroke();
+
+    const e = easeInOutSine(p);
+    const endPt = {
+      x: lerp(pts[si].x, pts[si + 1].x, e),
+      y: lerp(pts[si].y, pts[si + 1].y, e)
+    };
+
+    const fillGrad = ctx.createLinearGradient(0, yTop, 0, yBot);
+    fillGrad.addColorStop(0, col + ',0.10)');
+    fillGrad.addColorStop(1, col + ',0)');
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 0; i < si; i++) ctx.lineTo(pts[i + 1].x, pts[i + 1].y);
+    ctx.lineTo(endPt.x, endPt.y);
+    ctx.lineTo(endPt.x, yBot);
+    ctx.lineTo(pts[0].x, yBot);
+    ctx.closePath();
+    ctx.fillStyle = fillGrad;
+    ctx.fill();
+
+    ctx.save();
+    ctx.strokeStyle = col + ',0.8)';
+    ctx.shadowColor = col + ',1)';
+    ctx.shadowBlur  = 12;
+    ctx.lineWidth   = 2.6;
+    ctx.lineJoin    = 'round';
+    ctx.lineCap     = 'round';
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 0; i < si; i++) ctx.lineTo(pts[i + 1].x, pts[i + 1].y);
+    ctx.lineTo(endPt.x, endPt.y);
+    ctx.stroke();
+    ctx.restore();
+
+    const now = performance.now();
+    for (let i = 0; i < 5; i++) {
+      const isNext = i === si + 1;
+      const done  = i <= si || (isNext && p > 0.95);
+      const isCur = i === si;
+      const pt    = pts[i];
+      const pulse = isCur ? 0.75 + 0.25 * Math.sin(now / 260) : 1;
+
+      if (done) {
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, (isCur ? 10 : 7) * pulse, 0, Math.PI * 2);
+        ctx.fillStyle = col + ',0.13)';
+        ctx.fill();
+      }
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, done ? (isCur ? 5 : 4) : 3, 0, Math.PI * 2);
+      ctx.fillStyle = done ? col + ',0.95)' : 'rgba(255,255,255,0.22)';
+      ctx.fill();
+    }
+
+    if (moving) {
+      ctx.save();
+      ctx.shadowColor = col + ',1)';
+      ctx.shadowBlur  = 22;
+      ctx.beginPath();
+      ctx.arc(endPt.x, endPt.y, 5, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.restore();
+    }
+
+    const labelFs = small ? 11.5 : 15;
+    ctx.font         = `600 ${labelFs}px ${FONT}`;
+    ctx.textAlign    = 'right';
+    ctx.textBaseline = 'middle';
+    for (let i = 0; i < 5; i++) {
+      const done  = i <= si || (i === si + 1 && p > 0.95);
+      const isCur = i === si;
+      const ly    = py(i);
+      if (isCur) {
+        ctx.save();
+        ctx.shadowColor = col + ',0.9)';
+        ctx.shadowBlur  = 12;
+        ctx.fillStyle   = col + ',1)';
+        ctx.fillText(TICKS[i], axisX - 12, ly);
+        ctx.restore();
+      } else {
+        ctx.fillStyle = done ? col + ',0.85)' : 'rgba(200,215,235,0.35)';
+        ctx.fillText(TICKS[i], axisX - 12, ly);
+      }
+    }
+  }
+
+  function drawTitle(from, to, y, rgb, p) {
+    const fs = Math.min(W * 0.05, 42);
+    ctx.font         = `700 ${fs}px ${FONT}`;
+    ctx.textAlign    = 'left';
+    ctx.textBaseline = 'middle';
+
+    const wF     = ctx.measureText(from).width;
+    const wT     = ctx.measureText(to).width;
+    const arrowW = fs * 2.0;
+    const side   = fs * 0.25;
+    const total  = wF + side + arrowW + side + wT;
+
+    let x = W / 2 - total / 2;
+    const col = `rgba(${rgb[0]},${rgb[1]},${rgb[2]}`;
+
+    ctx.fillStyle = 'rgba(235,243,255,0.94)';
+    ctx.fillText(from, x, y);
+    x += wF + side;
+
+    const ax1  = x + fs * 0.15;
+    const ax2  = x + arrowW - fs * 0.15;
+    const prog = easeOutCubic(clamp((p - 0.08) / 0.30, 0, 1));
+    const tipX = lerp(ax1, ax2, prog);
+
+    ctx.save();
+    ctx.strokeStyle = col + ',0.9)';
+    ctx.lineWidth   = Math.max(2, fs * 0.055);
+    ctx.lineCap     = 'round';
+    ctx.shadowColor = col + ',1)';
+    ctx.shadowBlur  = 14;
+    ctx.beginPath();
+    ctx.moveTo(ax1, y);
+    ctx.lineTo(tipX, y);
+    ctx.stroke();
+
+    if (prog > 0.6) {
+      const k  = clamp((prog - 0.6) / 0.4, 0, 1);
+      const hs = fs * 0.20 * k;
+      ctx.beginPath();
+      ctx.moveTo(tipX, y);
+      ctx.lineTo(tipX - hs * 1.7, y - hs);
+      ctx.lineTo(tipX - hs * 1.7, y + hs);
+      ctx.closePath();
+      ctx.fillStyle = col + ',0.95)';
+      ctx.fill();
+    }
+    ctx.restore();
+
+    x += arrowW + side;
+    ctx.fillStyle = 'rgba(235,243,255,0.94)';
+    ctx.fillText(to, x, y);
+  }
+
+  function drawNumber(st, si, p, rgb) {
+    const cx  = W / 2;
+    const cy  = H * 0.60;
+    const col = `rgba(${rgb[0]},${rgb[1]},${rgb[2]}`;
+
+    let val;
+    if (si === 3) {
+      val = 3;
+    } else {
+      const cp = smoothstep(clamp(p / 0.82, 0, 1));
+      val = Math.round(st.val * cp);
+    }
+    const str = String(val);
+
+    let fs = Math.min(W * 0.15, 175);
+    ctx.font = `800 ${fs}px ${NUMFONT}`;
+    const rawW = ctx.measureText(str).width;
+    const maxW = W * 0.60;
+    if (rawW > maxW) fs = fs * maxW / rawW;
+
+    const unitFs = fs * 0.40;
+    const prefFs = fs * 0.28;
+
+    ctx.font = `800 ${fs}px ${NUMFONT}`;
+    const numW = ctx.measureText(str).width;
+
+    ctx.font = `600 ${unitFs}px ${FONT}`;
+    const unitW = ctx.measureText(st.unit).width;
+
+    let prefW = 0;
+    if (st.prefix) {
+      ctx.font = `600 ${prefFs}px ${FONT}`;
+      prefW = ctx.measureText(st.prefix).width + fs * 0.10;
+    }
+
+    const gap   = fs * 0.10;
+    const total = prefW + numW + gap + unitW;
+    let x = cx - total / 2;
+
+    let sc = 1;
+    if (si === 3) {
+      const sp = clamp(p / 0.16, 0, 1);
+      sc = lerp(2.1, 1, easeOutCubic(sp));
+    }
+
+    const baseY = cy + fs * 0.36;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(sc, sc);
+    ctx.translate(-cx, -cy);
+
+    ctx.textAlign    = 'left';
+    ctx.textBaseline = 'alphabetic';
+
+    if (st.prefix) {
+      ctx.font      = `600 ${prefFs}px ${FONT}`;
+      ctx.fillStyle = col + ',0.78)';
+      ctx.fillText(st.prefix, x, baseY);
+      x += prefW;
+    }
+
+    ctx.font = `800 ${fs}px ${NUMFONT}`;
+    const grad = ctx.createLinearGradient(0, baseY - fs * 0.78, 0, baseY);
+    grad.addColorStop(0,    '#ffffff');
+    grad.addColorStop(0.55, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},1)`);
+    grad.addColorStop(1,    `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.75)`);
+
+    ctx.save();
+    ctx.shadowColor = col + ',0.9)';
+    ctx.shadowBlur  = fs * 0.32;
+    ctx.fillStyle   = grad;
+    ctx.fillText(str, x, baseY);
+    ctx.restore();
+
+    x += numW + gap;
+
+    ctx.font      = `600 ${unitFs}px ${FONT}`;
+    ctx.fillStyle = col + ',0.80)';
+    ctx.fillText(st.unit, x, baseY);
+
+    ctx.restore();
+  }
+
+  function drawShockwave(p, rgb) {
+    const SHOCK = 0.95;
+    if (p > SHOCK) return;
+    const k = p / SHOCK;
+    const r = lerp(0, Math.max(W, H) * 0.62, easeOutCubic(k));
+
+    ctx.save();
+    ctx.strokeStyle = `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${(1 - k) * 0.55})`;
+    ctx.lineWidth   = 4 * (1 - k) + 0.5;
+    ctx.beginPath();
+    ctx.arc(W / 2, H * 0.60, r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    if (k > 0.15) {
+      const k2 = (k - 0.15) / 0.85;
+      const r2 = lerp(0, Math.max(W, H) * 0.45, easeOutCubic(k2));
+      ctx.strokeStyle = `rgba(255,255,255,${(1 - k2) * 0.22})`;
+      ctx.lineWidth   = 1.5;
+      ctx.beginPath();
+      ctx.arc(W / 2, H * 0.60, r2, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function applyCamera() {
+    const e    = easeOutCubic(clamp(camT, 0, 1));
+    const camX = -e * W * 0.18;
+    const camY =  e * H * 0.14;
+    const zoom = 1 + e * 0.15;
+    const cX = W / 2, cY = H / 2;
+    ctx.translate(cX + camX, cY + camY);
+    ctx.scale(zoom, zoom);
+    ctx.translate(-cX, -cY);
+  }
+
+  function advance() {
+    if (clickLock > 0) return;
+    clickLock = 0.22;
+    if (playing) return;
+    if (stTime < DUR) { playing = true; return; }
+    if (cur < stages.length - 1) {
+      cur++;
+      stTime  = 0;
+      playing = true;
+    }
+  }
+  window.addEventListener('pointerdown', advance);
+
+  let lastMs = 0;
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+
+    if (!lastMs) lastMs = now;
+    let dt = (now - lastMs) / 1000;
+    lastMs = now;
+    dt = Math.min(dt, 0.05);
+
+    if (clickLock > 0) clickLock -= dt;
+
+    if (playing) {
+      stTime += dt;
+      if (stTime >= DUR) { stTime = DUR; playing = false; }
+    }
+
+    const si = cur;
+    const st = stages[si];
+    const p  = clamp(stTime / DUR, 0, 1);
+
+    if (si === 3) {
+      if (playing) {
+        camT = clamp((p - 0.5) / 0.5, 0, 1) * 0.55;
+      } else if (stTime >= DUR) {
+        camT = Math.min(1, camT + dt / 0.9);
+      }
+    }
+
+    let rgb = st.rgb;
+    if (si > 0 && p < 0.14) {
+      const k    = easeOutCubic(p / 0.14);
+      const prev = stages[si - 1].rgb;
+      rgb = [
+        lerp(prev[0], st.rgb[0], k),
+        lerp(prev[1], st.rgb[1], k),
+        lerp(prev[2], st.rgb[2], k)
+      ];
+    }
+
+    if (si === 3 && p < 0.35 && playing) {
+      const amp = 14 * Math.exp(-p * 16);
+      shakeX = (Math.random() - 0.5) * amp;
+      shakeY = (Math.random() - 0.5) * amp;
+    } else {
+      shakeX *= 0.85;
+      shakeY *= 0.85;
+    }
+
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.save();
+    ctx.translate(shakeX, shakeY);
+
+    drawBackdrop(si, p, rgb);
+
+    ctx.save();
+    applyCamera();
+
+    drawChart(si, p, rgb, playing);
+
+    const alpha = easeOutCubic(clamp(p / 0.18, 0, 1));
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    drawTitle(st.from, st.to, H * 0.37, rgb, p);
+    drawNumber(st, si, p, rgb);
+    ctx.restore();
+
+    if (si === 3) {
+      drawShockwave(p, rgb);
+
+      if (p < 0.12) {
+        ctx.fillStyle = `rgba(255,255,255,${0.32 * (1 - p / 0.12)})`;
+        ctx.fillRect(-40, -40, W + 80, H + 80);
+      }
+    }
+
+    ctx.restore();
+    ctx.restore();
+  }
+
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
